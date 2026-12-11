@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Cloud Native Platform</title>
+</head>
+<body>
+  <h1>Cloud Native Platform</h1>
+  <p>This page is served by nginx running in a container.</p>
+  <p id="msg">Asking the backend...</p>
+  <script>
+    fetch('/api/hello')
+      .then(r => r.json())
+      .then(d => { document.getElementById('msg').textContent = d.message + ' (pod: ' + d.pod + ')'; })
+      .catch(() => { document.getElementById('msg').textContent = 'Backend not reachable'; });
+  </script>
+</body>
+</html>
