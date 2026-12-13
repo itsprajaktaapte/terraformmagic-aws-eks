@@ -1,0 +1,16 @@
+version: 0.2
+phases:
+  install:
+    commands:
+      - KV=$(curl -Ls https://dl.k8s.io/release/stable-1.35.txt)
+      - curl -Lo kubectl https://dl.k8s.io/release/$KV/bin/linux/amd64/kubectl
+      - chmod +x kubectl
+      - mv kubectl /usr/local/bin/kubectl
+  build:
+    commands:
+      - IMAGE_TAG=$(echo $CODEBUILD_RESOLVED_SOURCE_VERSION | cut -c1-7)
+      - aws eks update-kubeconfig --region $AWS_DEFAULT_REGION --name $CLUSTER_NAME
+      - kubectl set image deployment/backend backend=$ECR_REGISTRY/cnp-backend:$IMAGE_TAG -n cnp
+      - kubectl set image deployment/frontend frontend=$ECR_REGISTRY/cnp-frontend:$IMAGE_TAG -n cnp
+      - kubectl rollout status deployment/backend -n cnp --timeout=180s
+      - kubectl rollout status deployment/frontend -n cnp --timeout=180s

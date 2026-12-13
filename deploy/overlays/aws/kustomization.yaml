@@ -1,0 +1,11 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+images:
+  - name: cnp-frontend
+    newName: 175407876205.dkr.ecr.ap-southeast-2.amazonaws.com/cnp-frontend
+    newTag: v1
+  - name: cnp-backend
+    newName: 175407876205.dkr.ecr.ap-southeast-2.amazonaws.com/cnp-backend
+    newTag: v1
