@@ -1,18 +1,174 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <title>Cloud Native Platform</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cloud Native Platform: project steps</title>
+<style>
+  :root { --bg:#ffffff; --text:#1f2933; --muted:#52606d; --card:#f5f7fa; --line:#d9e2ec; --accent:#0b6bcb; --code:#e4e7eb; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#111827; --text:#e5e7eb; --muted:#9ca3af; --card:#1f2937; --line:#374151; --accent:#60a5fa; --code:#374151; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: Arial, Helvetica, sans-serif; background:var(--bg); color:var(--text); line-height:1.6; }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { margin: 0 0 4px; font-size: 32px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .status { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; margin-bottom: 28px; }
+  .flow { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin: 12px 0 28px; }
+  .flow span { background: var(--card); border:1px solid var(--line); border-radius: 20px; padding: 4px 12px; font-size: 14px; }
+  .flow b { color: var(--muted); }
+  .step { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; margin-bottom: 16px; }
+  .step h2 { margin: 0 0 6px; font-size: 19px; }
+  .num { display:inline-block; background: var(--accent); color:#fff; width:28px; height:28px; line-height:28px; text-align:center; border-radius:50%; margin-right:8px; font-size:15px; }
+  .step p { margin: 6px 0; }
+  code, pre { background: var(--code); border-radius: 6px; font-family: Consolas, monospace; font-size: 13px; }
+  code { padding: 1px 6px; }
+  pre { padding: 10px 14px; overflow-x: auto; margin: 8px 0; }
+  .where { color: var(--muted); font-size: 14px; }
+  footer { color: var(--muted); font-size: 14px; margin-top: 28px; border-top: 1px solid var(--line); padding-top: 14px; }
+</style>
 </head>
 <body>
+<div class="wrap">
+
   <h1>Cloud Native Platform</h1>
-  <p>This page is served by nginx running in a container.</p>
-  <p id="msg">Asking the backend...</p>
-  <script>
-    fetch('/api/hello')
-      .then(r => r.json())
-      .then(d => { document.getElementById('msg').textContent = d.message + ' (pod: ' + d.pod + ')'; })
-      .catch(() => { document.getElementById('msg').textContent = 'Backend not reachable'; });
-  </script>
+  <p class="sub">Terraform + Kubernetes (EKS) on AWS, deployed by CodePipeline and CodeBuild. My project notes, from start to finish.</p>
+
+  <div class="status">
+    <strong>Live check:</strong> <span id="msg">Asking the backend...</span>
+  </div>
+
+  <div class="flow">
+    <span>GitHub push</span><b>&rarr;</b>
+    <span>CodePipeline</span><b>&rarr;</b>
+    <span>CodeBuild (build and push image)</span><b>&rarr;</b>
+    <span>Amazon ECR</span><b>&rarr;</b>
+    <span>CodeBuild (deploy)</span><b>&rarr;</b>
+    <span>EKS rolling update</span>
+  </div>
+
+  <div class="step">
+    <h2><span class="num">1</span>AWS project and safe access</h2>
+    <p>I created a separate AWS project for this work, with its own account, so it stays apart from my other projects. For the laptop I made an IAM user and a named profile, so the code never contains keys.</p>
+    <pre>aws configure --profile cnp
+$env:AWS_PROFILE = "cnp"
+aws sts get-caller-identity</pre>
+    <p class="where">Habit: always check the account number before running Terraform.</p>
+  </div>
+
+  <div class="step">
+    <h2><span class="num">2</span>Project folders and Git</h2>
+    <p>The repository has one folder for each job:</p>
+    <pre>apps/      frontend (nginx) and backend (Node) with a Dockerfile each
+deploy/    Kubernetes files: base/ and overlays/aws/
+infra/     Terraform: bootstrap/ and aws/
+buildspec-build.yml    builds and pushes the images
+buildspec-deploy.yml   updates the cluster</pre>
+  </div>
+
+  <div class="step">
+    <h2><span class="num">3</span>Two tiny apps, tested locally</h2>
+    <p>The frontend is one HTML page served by nginx. The backend is a small Node server with <code>/health</code> and <code>/hello</code>. nginx sends anything under <code>/api/</code> to the backend. I built both images and ran them with Docker first.</p>
+    <pre>docker build -t cnp-backend ./apps/backend
+docker build -t cnp-frontend ./apps/frontend</pre>
+  </div>
+
+  <div class="step">
+    <h2><span class="num">4</span>Terraform bootstrap: the state bucket</h2>
+    <p>Terraform keeps a record of what it built, called the state. In <code>infra/bootstrap</code> I created one S3 bucket for it, with versioning, encryption and no public access. This runs once, and its own state stays on my laptop.</p>
+    <pre>cd infra/bootstrap
+terraform init
+terraform apply</pre>
+  </div>
+
+  <div class="step">
+    <h2><span class="num">5</span>Terraform for the platform</h2>
+    <p>In <code>infra/aws</code> the state is stored in that bucket, with S3 locking. The code is split into small files:</p>
+    <pre>backend.tf     where the state lives
+providers.tf   AWS provider and default tags
+variables.tf   region, names, cluster version, node size
+network.tf     VPC, 2 public and 2 private subnets, NAT gateway
+eks.tf         EKS cluster, node group, IAM roles, access entries
+ecr.tf         image repositories for the frontend and backend
+cicd.tf        CodeBuild, CodePipeline and their roles</pre>
+    <pre>cd infra/aws
+terraform init
+terraform plan
+terraform apply</pre>
+  </div>
+
+  <div class="step">
+    <h2><span class="num">6</span>The network</h2>
+    <p>The network has two availability zones. Load balancers sit in the public subnets. The worker nodes sit in private subnets and reach the internet through a NAT gateway. Subnet tags let Kubernetes find the right places for its load balancers.</p>
+  </div>
+
+  <div class="step">
+    <h2><span class="num">7</span>The EKS cluster</h2>
+    <p>The cluster runs Kubernetes 1.35 with a managed node group of two servers. The cluster is set to standard support, so it does not slide into the expensive tier by itself. Access is controlled with access entries, so people and roles are listed on purpose.</p>
+    <pre>aws eks update-kubeconfig --region ap-southeast-2 --name cnp-eks
+kubectl get nodes</pre>
+  </div>
+
+  <div class="step">
+    <h2><span class="num">8</span>Images in ECR</h2>
+    <p>I pushed the first versions of both images by hand to check the repositories. Every image tag is the version, never <code>latest</code>.</p>
+    <pre>docker push &lt;account&gt;.dkr.ecr.ap-southeast-2.amazonaws.com/cnp-backend:v1
+docker push &lt;account&gt;.dkr.ecr.ap-southeast-2.amazonaws.com/cnp-frontend:v1</pre>
+  </div>
+
+  <div class="step">
+    <h2><span class="num">9</span>Kubernetes files with Kustomize</h2>
+    <p><code>deploy/base</code> holds what is the same everywhere: a namespace, two Deployments (2 copies each, with health checks and resource limits) and two Services. The backend is <code>ClusterIP</code>, reachable only inside the cluster. The frontend is <code>LoadBalancer</code>, which gives it a public address. <code>deploy/overlays/aws</code> only swaps in the ECR image names, so the same base can later be used on Azure and Google Cloud.</p>
+    <pre>kubectl kustomize deploy/overlays/aws
+kubectl apply -k deploy/overlays/aws
+kubectl get pods -n cnp
+kubectl get svc -n cnp</pre>
+  </div>
+
+  <div class="step">
+    <h2><span class="num">10</span>CodePipeline and CodeBuild</h2>
+    <p>Terraform also builds the pipeline. A GitHub connection (approved once) feeds the source. There are three stages:</p>
+    <pre>Source   code from the main branch of the GitHub repository
+Build    CodeBuild runs buildspec-build.yml: builds both images, pushes them to ECR
+Deploy   CodeBuild runs buildspec-deploy.yml: updates the running pods</pre>
+    <p>Each image is tagged with the first 7 letters of the commit ID, so every running pod can be traced back to exact code.</p>
+  </div>
+
+  <div class="step">
+    <h2><span class="num">11</span>Least privilege</h2>
+    <p>The build role can only push to the two repositories. The deploy role can only look up the cluster and edit things in the <code>cnp</code> namespace. The pipeline role can only use its bucket, its connection and its two build projects.</p>
+  </div>
+
+  <div class="step">
+    <h2><span class="num">12</span>Releasing a change with a rolling update</h2>
+    <p>Change code, then push. The pipeline starts by itself. The deploy step points the deployments at the new image, and Kubernetes starts new pods, waits for them to pass their health checks, and only then removes the old ones. Users see no downtime.</p>
+    <pre>git add .
+git commit -m "describe the change"
+git push
+kubectl get pods -n cnp -w
+kubectl rollout history deployment/frontend -n cnp</pre>
+  </div>
+
+  <div class="step">
+    <h2><span class="num">13</span>Cleaning up</h2>
+    <p>Everything is code, so I can remove it all with a few commands. Kubernetes made the load balancer, so I delete the apps first, wait two minutes, and then run Terraform. The bootstrap bucket stays until the whole project is finished.</p>
+    <pre>kubectl delete -k deploy/overlays/aws
+cd infra/aws
+terraform destroy</pre>
+  </div>
+
+  <footer>
+    Next: the same apps on Azure (AKS) and Google Cloud (GKE), with the same <code>apps/</code> and <code>deploy/base/</code> folders.
+  </footer>
+
+</div>
+
+<script>
+  fetch('/api/hello')
+    .then(function (r) { return r.json(); })
+    .then(function (d) { document.getElementById('msg').textContent = d.message + ' (pod: ' + d.pod + ')'; })
+    .catch(function () { document.getElementById('msg').textContent = 'Backend not reachable'; });
+</script>
 </body>
 </html>
